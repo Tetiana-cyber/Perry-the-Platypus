@@ -14,7 +14,11 @@ def main() -> None:
         book = AddressBook.from_dict(data["contacts"])
         notes = NoteBook.from_dict(data["notes"])
     except (OSError, ValueError) as error:
+        # Never start with empty books here: the first save would
+        # overwrite the user's file.
         ui.error(f"Could not load data: {error}")
+        ui.info(f"The data file was not changed: {path}")
+        ui.info("Fix or move this file, then start the assistant again.")
         return
 
     dirty = False

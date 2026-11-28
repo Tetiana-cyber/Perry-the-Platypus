@@ -50,6 +50,11 @@ def load_data(path: Path) -> dict:
     for key in ("contacts", "notes"):
         if not isinstance(data.get(key), list):
             raise ValueError(f"Data file must contain a '{key}' list.")
+    # Keys this version does not know would be dropped by the next save,
+    # so refuse the file instead of losing them silently.
+    unknown = sorted(set(data) - {"schema_version", "contacts", "notes"})
+    if unknown:
+        raise ValueError(f"Data file has unknown keys: {', '.join(unknown)}")
     return data
 
 
