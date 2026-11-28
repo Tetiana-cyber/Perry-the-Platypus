@@ -53,6 +53,7 @@ def test_menu_dispatch_and_input_recovery(monkeypatch, capsys, exit_command):
         monkeypatch,
         " ",
         "add-note inline text",
+        "qwertyuiop",
         "  ADD-CONTACT ",
         "  ADD-NOTE ",
         "Ada  Example",
@@ -72,10 +73,11 @@ def test_menu_dispatch_and_input_recovery(monkeypatch, capsys, exit_command):
     assert "  add-note\n" in interaction
     assert "  retry-save\n" in help_menu
     assert "Enter a command or type help." in interaction
-    assert "Error: Unknown command." in interaction
+    fallback = "Error: Unknown command. Type help for available commands."
+    assert interaction.count(fallback) == 2
     assert "Error: Invalid contact field." in interaction
     assert (
-        prompts == ["Command: "] * 4 + ["Name: ", "Text: "] + ["Command: "] * 2
+        prompts == ["Command: "] * 5 + ["Name: ", "Text: "] + ["Command: "] * 2
     )
     assert fields == {"name": "Ada  Example", "text": "  Read  the chapter  "}
     save.assert_not_called()
@@ -245,6 +247,72 @@ def test_contact_save_failure_keeps_previous_file_and_retries_once(
     assert [item["name"] for item in storage.load_data(path)["contacts"]] == [
         "Contact Example"
     ]
+
+
+@pytest.mark.parametrize(
+    ("typo", "expected"),
+    [
+        ("  BRITHDAYS  ", "birthdays"),
+        ("add-contct", "add-contact"),
+        ("hepl", "help"),
+        ("exiit", "exit"),
+    ],
+)
+def test_unknown_command_suggests_without_dispatch(
+    monkeypatch, capsys, typo, expected
+):
+    book, notes = AddressBook(), NoteBook()
+    save = Mock()
+    prompts = enter(monkeypatch, typo, "exit")
+
+    cli.run(book, notes, save, has_unsaved_changes=lambda: False)
+
+    output = capsys.readouterr().out
+    assert f"Error: Unknown command. Did you mean '{expected}'?" in output
+    assert output.count("Commands:") == 1
+    assert prompts == ["Command: ", "Command: "]
+    assert book.to_dict() == []
+    assert notes.to_dict() == []
+    save.assert_not_called()
+
+
+def test_suggestions_use_registered_commands(monkeypatch, capsys):
+    handler = Mock()
+    monkeypatch.setattr(
+        note_commands,
+        "get_handlers",
+        lambda notes, on_change: {"export-notes": handler},
+    )
+    prompts = enter(monkeypatch, "export-ntoes", "birthdays", "0", "", "exit")
+
+    cli.run(
+        AddressBook(), NoteBook(), Mock(), has_unsaved_changes=lambda: False
+    )
+
+    output = capsys.readouterr().out
+    assert "Error: Unknown command. Did you mean 'export-notes'?" in output
+    assert "No birthdays found for this period." in output
+    assert prompts == [
+        "Command: ",
+        "Command: ",
+        "Days from today: ",
+        "Mode (exact/upcoming), Enter = exact: ",
+        "Command: ",
+    ]
+    handler.assert_not_called()
+
+
+def test_retry_save_typo_does_not_save_pending_changes(monkeypatch, capsys):
+    save = Mock()
+    prompts = enter(monkeypatch, "retry-svae", "exit", "yes")
+
+    cli.run(AddressBook(), NoteBook(), save, has_unsaved_changes=lambda: True)
+
+    output = capsys.readouterr().out
+    assert "Error: Unknown command. Did you mean 'retry-save'?" in output
+    assert "There are unsaved changes." in output
+    assert prompts == ["Command: ", "Command: ", "Exit without saving? [y/N] "]
+    save.assert_not_called()
 
 
 def test_retry_saves_both_books_without_repeating_mutation(

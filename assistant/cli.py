@@ -6,6 +6,7 @@ from assistant import contact_commands, note_commands, ui
 from assistant.contacts import AddressBook
 from assistant.notes import NoteBook
 from assistant.storage import SaveError
+from assistant.suggestions import suggest_command
 
 
 def run(
@@ -72,7 +73,13 @@ def run(
             elif command in handlers:
                 handlers[command]()
             else:
-                ui.error("Unknown command. Type help for available commands.")
+                suggestion = suggest_command(command, handlers)
+                if suggestion is None:
+                    ui.error(
+                        "Unknown command. Type help for available commands."
+                    )
+                else:
+                    ui.error(f"Unknown command. Did you mean '{suggestion}'?")
         except (EOFError, KeyboardInterrupt):
             if confirm_exit():
                 return
