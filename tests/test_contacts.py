@@ -203,6 +203,11 @@ def test_round_trip_keeps_all_fields_and_unicode(book):
     [
         [{"name": "A", "phone": "123"}],
         [{"name": "A", "birthday": "31.02.1990"}],
+        [{"name": "A", "birthday": "20000201"}],
+        [{"name": "A", "birthday": "2000-W05-2"}],
+        [{"name": "A", "birthday": "2000-2-1"}],
+        [{"name": "A", "birthday": "2000-02-30"}],
+        [{"name": "A", "birthday": 20000201}],
         [{"phone": "0501234567"}],
         [{"name": "A"}, {"name": "a"}],
         {"name": "A"},
@@ -476,3 +481,39 @@ def test_save_error_propagates_without_success(monkeypatch, book):
     assert ("ok", "Contact 'Carl' added.") not in fake.messages
     # The valid change stays in memory; CLI offers retry-save.
     assert book.get_contact("Carl").name == "Carl"
+
+
+# ---------- AB-01 clarifications (review 29.11) ----------
+
+
+@pytest.mark.parametrize("value", ["1.2.2000", "01.02.2000", "1.02.2000"])
+def test_birthday_input_with_or_without_leading_zero(value):
+    contact = Contact("Anna", birthday=value)
+    assert contact.birthday == date(2000, 2, 1)
+    assert contact.to_dict()["birthday"] == "2000-02-01"
+
+
+def test_load_reads_strict_iso_birthday():
+    data = [{"name": "Anna", "birthday": "2000-02-01"}]
+    book = AddressBook.from_dict(data)
+    assert book.get_contact("Anna").birthday == date(2000, 2, 1)
+
+
+def test_phone_and_email_edges_trimmed_on_add_edit_load(book):
+    contact = book.add_contact(
+        "Carl", phone=" 0501234567 ", email=" c@ex.com "
+    )
+    assert (contact.phone, contact.email) == ("0501234567", "c@ex.com")
+    book.update_contact("Carl", phone="  0679990000\t")
+    assert book.get_contact("Carl").phone == "0679990000"
+    loaded = AddressBook.from_dict(
+        [{"name": "Dan", "phone": " 0501112233 ", "email": " d@ex.com"}]
+    )
+    assert loaded.get_contact("Dan").phone == "0501112233"
+    assert loaded.get_contact("Dan").email == "d@ex.com"
+
+
+@pytest.mark.parametrize("phone", ["050 1234567", "0501234567 x"])
+def test_phone_inner_spaces_still_invalid(phone):
+    with pytest.raises(ValueError):
+        Phone(phone)

@@ -176,12 +176,7 @@ class Contact:
             raise ValueError("Invalid contact record.")
         birthday = data.get("birthday")
         if birthday is not None:
-            try:
-                birthday = date.fromisoformat(birthday)
-            except (TypeError, ValueError):
-                raise ValueError(
-                    f"Invalid birthday in record: {birthday!r}."
-                ) from None
+            birthday = _parse_iso_date(birthday)
         return cls(
             data["name"],
             address=data.get("address"),
@@ -192,6 +187,21 @@ class Contact:
 
     def __repr__(self) -> str:
         return f"Contact({self.name!r})"
+
+
+def _parse_iso_date(value: object) -> date:
+    """Read a stored date: strictly YYYY-MM-DD, as to_dict writes it.
+
+    date.fromisoformat alone also accepts "20000201" and "2000-W05-2".
+    """
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value
+    ):
+        raise ValueError(f"Invalid birthday in record: {value!r}.")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"Invalid birthday in record: {value!r}.") from None
 
 
 def _key(name: str) -> str:
