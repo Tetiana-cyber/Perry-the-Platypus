@@ -16,10 +16,8 @@ def run(
     has_unsaved_changes: Callable[[], bool],
 ) -> None:
     """Dispatch commands until the user exits or input closes."""
-    handlers: dict[str, Callable[[], bool | None]] = {
-        **contact_commands.get_handlers(book, on_change),
-        **note_commands.get_handlers(notes, on_change),
-    }
+    handlers: dict[str, Callable[[], None]] = {}
+    exit_requested = False
 
     def show_help() -> None:
         commands = "\n".join(f"  {name}" for name in sorted(handlers))
@@ -45,23 +43,32 @@ def run(
             return False
         return answer.strip().casefold() in {"y", "yes"}
 
-    handlers.update(
+    def request_exit() -> None:
+        nonlocal exit_requested
+        exit_requested = confirm_exit()
+
+    command_groups = (
+        contact_commands.get_handlers(book, on_change),
+        note_commands.get_handlers(notes, on_change),
         {
             "help": show_help,
-            "exit": confirm_exit,
-            "close": confirm_exit,
+            "exit": request_exit,
+            "close": request_exit,
             "retry-save": retry_save,
-        }
+        },
     )
+    for group in command_groups:
+        for name, handler in group.items():
+            if name in handlers:
+                raise ValueError(f"Duplicate command name: {name}")
+            handlers[name] = handler
+
     show_help()
-    while True:
+    while not exit_requested:
         try:
             command = ui.prompt("Command: ").strip().casefold()
             if not command:
                 ui.info("Enter a command or type help.")
-            elif command in {"exit", "close"}:
-                if handlers[command]():
-                    return
             elif command in handlers:
                 handlers[command]()
             else:
