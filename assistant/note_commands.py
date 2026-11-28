@@ -5,22 +5,72 @@ from collections.abc import Callable
 from assistant import ui
 from assistant.notes import NoteBook
 
+YES_ANSWERS = ("y", "yes")
+
 
 def get_handlers(
     notes: NoteBook, on_change: Callable[[], None]
 ) -> dict[str, Callable[[], None]]:
     """Build the mapping used by the CLI to dispatch note commands."""
 
-    def unavailable() -> None:
-        ui.info("Note commands are not available yet.")
+    def add_note() -> None:
+        text = ui.prompt("Note text: ")
+        note = notes.add_note(text)
+        on_change()
+        ui.success(f"Note '{note.id}' added.")
+
+    def list_notes() -> None:
+        ui.show_notes(notes.list_notes())
+
+    def edit_note() -> None:
+        note_id = ui.prompt("Note ID: ").strip()
+        text = ui.prompt("New note text: ")
+        note = notes.update_note(note_id, text)
+        on_change()
+        ui.success(f"Note '{note.id}' updated.")
+
+    def delete_note() -> None:
+        note_id = ui.prompt("Note ID: ").strip()
+        note = notes.get_note(note_id)
+        answer = ui.prompt(f"Delete note '{note.id}'? (y/n): ")
+        if answer.strip().casefold() not in YES_ANSWERS:
+            ui.info("Deletion cancelled.")
+            return
+        notes.delete_note(note.id)
+        on_change()
+        ui.success(f"Note '{note.id}' deleted.")
+
+    def find_note() -> None:
+        query = ui.prompt("Search text: ")
+        results = notes.search_notes(query)
+        ui.show_notes(results)
+
+    def add_tag() -> None:
+        note_id = ui.prompt("Note ID: ").strip()
+        raw_tags = ui.prompt("Tags (comma-separated): ")
+        tags = [part.strip() for part in raw_tags.split(",")]
+        note = notes.add_tags(note_id, tags)
+        on_change()
+        ui.success(f"Tags updated for note '{note.id}'.")
+
+    def find_tag() -> None:
+        tag = ui.prompt("Tag: ")
+        results = notes.find_by_tag(tag)
+        ui.show_notes(results)
+
+    def sort_notes() -> None:
+        raw_tags = ui.prompt("Priority tags (comma-separated): ")
+        tags = [part.strip() for part in raw_tags.split(",")]
+        results = notes.sort_by_tags(tags)
+        ui.show_notes(results)
 
     return {
-        "add-note": unavailable,
-        "list-notes": unavailable,
-        "edit-note": unavailable,
-        "delete-note": unavailable,
-        "find-note": unavailable,
-        "add-tag": unavailable,
-        "find-tag": unavailable,
-        "sort-notes": unavailable,
+        "add-note": add_note,
+        "list-notes": list_notes,
+        "edit-note": edit_note,
+        "delete-note": delete_note,
+        "find-note": find_note,
+        "add-tag": add_tag,
+        "find-tag": find_tag,
+        "sort-notes": sort_notes,
     }
