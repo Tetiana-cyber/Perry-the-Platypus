@@ -40,7 +40,9 @@ def test_search_tags_and_sort_by_tags():
     assert [n.id for n in book.find_by_tag("WORK")] == [n1.id]
 
     ordered = book.sort_by_tags(["home", "python"])
-    assert [n.id for n in ordered] == [n2.id, n1.id, n3.id]
+    assert ordered[0].id == n2.id
+    assert {n.id for n in ordered[1:]} == {n1.id, n3.id}
+    assert [n.id for n in ordered[1:]] == sorted([n1.id, n3.id])
 
 
 def test_invalid_inputs_raise_value_error():
