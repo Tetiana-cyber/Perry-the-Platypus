@@ -1,4 +1,4 @@
-"""Command registry and interactive loop for the starter application."""
+"""Command registry and interactive loop for the personal assistant."""
 
 from collections.abc import Callable
 
@@ -22,22 +22,37 @@ def run(
     }
 
     def show_help() -> None:
-        ui.info("Commands: " + ", ".join(sorted(handlers)))
+        commands = "\n".join(f"  {name}" for name in sorted(handlers))
+        ui.info(f"Commands:\n{commands}")
 
-    handlers["help"] = show_help
+    def retry_save() -> None:
+        if not has_unsaved_changes():
+            ui.info("No unsaved changes.")
+            return
+        on_change()
+        ui.success("Changes saved.")
 
     def confirm_exit() -> bool:
         if not has_unsaved_changes():
             return True
-        ui.error("There are unsaved changes.")
+        ui.error("There are unsaved changes. Use retry-save to save them.")
         try:
             answer = ui.prompt("Exit without saving? [y/N] ")
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             ui.error("Input ended. Unsaved changes will be lost.")
             return True
+        except KeyboardInterrupt:
+            return False
         return answer.strip().casefold() in {"y", "yes"}
 
-    handlers["exit"] = handlers["close"] = confirm_exit
+    handlers.update(
+        {
+            "help": show_help,
+            "exit": confirm_exit,
+            "close": confirm_exit,
+            "retry-save": retry_save,
+        }
+    )
     show_help()
     while True:
         try:
@@ -51,14 +66,13 @@ def run(
                 handlers[command]()
             else:
                 ui.error("Unknown command. Type help for available commands.")
-        except EOFError:
-            if has_unsaved_changes():
-                ui.error("Input ended. Unsaved changes will be lost.")
-            return
-        except KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             if confirm_exit():
                 return
         except SaveError as error:
-            ui.error(f"Changes are still in memory. Save failed: {error}")
+            ui.error(f"Save failed: {error}")
+            ui.info(
+                "Changes are still in memory. Type retry-save to save them."
+            )
         except ValueError as error:
             ui.error(str(error))

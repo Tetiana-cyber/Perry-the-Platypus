@@ -1,0 +1,265 @@
+"""Exercise the CLI, shared formatters, and save recovery."""
+
+from datetime import date
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+import main
+from assistant import cli, contact_commands, note_commands, storage, ui
+from assistant.contacts import AddressBook, Contact
+from assistant.notes import Note, NoteBook
+
+
+def enter(monkeypatch, *entries):
+    """Supply scripted input and record the prompts shown."""
+    responses = iter(entries)
+    prompts = []
+
+    def read(label):
+        prompts.append(label)
+        response = next(responses)
+        if isinstance(response, BaseException):
+            raise response
+        return response
+
+    monkeypatch.setattr("builtins.input", read)
+    return prompts
+
+
+@pytest.mark.parametrize("exit_command", ["  ExIt ", " CLOSE "])
+def test_menu_dispatch_and_input_recovery(monkeypatch, capsys, exit_command):
+    def invalid_contact():
+        raise ValueError("Invalid contact field.")
+
+    fields = {}
+
+    def read_note():
+        fields["name"] = ui.prompt("Name: ")
+        fields["text"] = ui.prompt("Text: ")
+
+    monkeypatch.setattr(
+        contact_commands,
+        "get_handlers",
+        lambda book, on_change: {"add-contact": invalid_contact},
+    )
+    monkeypatch.setattr(
+        note_commands,
+        "get_handlers",
+        lambda notes, on_change: {"add-note": read_note},
+    )
+    prompts = enter(
+        monkeypatch,
+        " ",
+        "add-note inline text",
+        "  ADD-CONTACT ",
+        "  ADD-NOTE ",
+        "Ada  Example",
+        "  Read  the chapter  ",
+        " HELP ",
+        exit_command,
+    )
+    save = Mock()
+
+    cli.run(AddressBook(), NoteBook(), save, has_unsaved_changes=lambda: False)
+
+    first_menu, interaction, help_menu = capsys.readouterr().out.split(
+        "Commands:"
+    )
+    assert first_menu == ""
+    assert "  add-contact\n" in interaction
+    assert "  add-note\n" in interaction
+    assert "  retry-save\n" in help_menu
+    assert "Enter a command or type help." in interaction
+    assert "Error: Unknown command." in interaction
+    assert "Error: Invalid contact field." in interaction
+    assert (
+        prompts == ["Command: "] * 4 + ["Name: ", "Text: "] + ["Command: "] * 2
+    )
+    assert fields == {"name": "Ada  Example", "text": "  Read  the chapter  "}
+    save.assert_not_called()
+
+
+def test_retry_saves_both_books_without_repeating_mutation(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    note_records = []
+    contact_records = [{"name": "Ada Example"}]
+    saved_data = []
+
+    def get_handlers(notes, on_change):
+        def add():
+            note_records.append({"text": ui.prompt("Text: ")})
+            on_change()
+            ui.success("Note added.")
+
+        return {"add-note": add}
+
+    def save_data(data, path):
+        assert path == tmp_path / ".personal_assistant" / "data.json"
+        saved_data.append(data)
+        if len(saved_data) < 3:
+            raise OSError("Disk unavailable.")
+
+    monkeypatch.setattr(note_commands, "get_handlers", get_handlers)
+    monkeypatch.setattr(AddressBook, "to_dict", lambda book: contact_records)
+    monkeypatch.setattr(NoteBook, "to_dict", lambda notes: list(note_records))
+    monkeypatch.setattr(storage, "save_data", save_data)
+    prompts = enter(
+        monkeypatch,
+        "retry-save",
+        "add-note",
+        "Read chapter two",
+        "exit",
+        "",
+        "retry-save",
+        "retry-save",
+        "close",
+    )
+
+    main.main()
+
+    output = capsys.readouterr().out
+    assert note_records == [{"text": "Read chapter two"}]
+    expected = {
+        "schema_version": 1,
+        "contacts": contact_records,
+        "notes": note_records,
+    }
+    assert saved_data == [expected] * 3
+    assert output.count("Error: Save failed: Disk unavailable.") == 2
+    assert "Changes are still in memory. Type retry-save" in output
+    assert "Note added." not in output
+    assert output.count("Changes saved.") == 1
+    assert "No unsaved changes." in output
+    assert prompts.count("Exit without saving? [y/N] ") == 1
+
+
+@pytest.mark.parametrize(
+    "exit_signal", ["exit", "close", KeyboardInterrupt(), EOFError()]
+)
+def test_dirty_exit_can_be_declined(monkeypatch, capsys, exit_signal):
+    prompts = enter(monkeypatch, exit_signal, "n", "exit", " YES ")
+    save = Mock()
+
+    cli.run(AddressBook(), NoteBook(), save, has_unsaved_changes=lambda: True)
+
+    assert prompts.count("Exit without saving? [y/N] ") == 2
+    assert capsys.readouterr().out.count("There are unsaved changes.") == 2
+    save.assert_not_called()
+
+
+def test_interrupt_during_confirmation_keeps_changes(monkeypatch):
+    prompts = enter(monkeypatch, "exit", KeyboardInterrupt(), "close", "y")
+
+    cli.run(
+        AddressBook(), NoteBook(), Mock(), has_unsaved_changes=lambda: True
+    )
+
+    assert prompts.count("Command: ") == 2
+
+
+def test_dirty_eof_warns_if_confirmation_cannot_be_read(monkeypatch, capsys):
+    enter(monkeypatch, EOFError(), EOFError())
+    save = Mock()
+
+    cli.run(AddressBook(), NoteBook(), save, has_unsaved_changes=lambda: True)
+
+    assert (
+        "Input ended. Unsaved changes will be lost." in capsys.readouterr().out
+    )
+    save.assert_not_called()
+
+
+def test_shared_messages(capsys):
+    ui.info("Nothing changed.")
+    ui.success("Changes saved.")
+    ui.error("Invalid input.")
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Nothing changed.",
+        "Changes saved.",
+        "Error: Invalid input.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("show", "message"),
+    [
+        (ui.show_contacts, "No contacts found."),
+        (ui.show_notes, "No notes found."),
+        (ui.show_birthdays, "No upcoming birthdays found."),
+    ],
+)
+def test_empty_result_is_neutral(capsys, show, message):
+    show(iter(()))
+
+    assert capsys.readouterr().out.strip() == message
+
+
+def test_contacts_show_available_fields_and_preserve_order(capsys):
+    contact = Contact(
+        "Ada Example",
+        address="Example Street 10",
+        phone="0123456789",
+        email="ada@example.com",
+        birthday=date(2000, 1, 2),
+    )
+    ui.show_contacts(iter([contact, Contact("Another Example")]))
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Ada Example",
+        "  Address: Example Street 10",
+        "  Phone: 0123456789",
+        "  Email: ada@example.com",
+        "  Birthday: 02.01.2000",
+        "Another Example",
+    ]
+
+
+def test_notes_show_id_text_and_tags(capsys):
+    note = Note("First  line\nSecond line")
+    note.tags.extend(["work", "study"])
+    plain_note = Note("An untagged note.")
+
+    ui.show_notes(iter([note, plain_note]))
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"Note {note.id}",
+        "First  line",
+        "Second line",
+        "  Tags: work, study",
+        f"Note {plain_note.id}",
+        "An untagged note.",
+    ]
+
+
+def test_birthdays_use_celebration_dates_and_fixed_today(capsys):
+    contacts = [
+        (Contact("Ada Example"), date(2026, 12, 31)),
+        (Contact("Sam Example"), date(2027, 1, 1)),
+        (Contact("Alex Example"), date(2027, 1, 3)),
+    ]
+
+    ui.show_birthdays(iter(contacts), today=date(2026, 12, 31))
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Ada Example: 31.12.2026 (0 days left)",
+        "Sam Example: 01.01.2027 (1 day left)",
+        "Alex Example: 03.01.2027 (3 days left)",
+    ]
+
+
+def test_birthdays_default_to_local_today(monkeypatch, capsys):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 1, 1)
+
+    monkeypatch.setattr(ui, "date", FixedDate)
+
+    ui.show_birthdays([(Contact("Ada Example"), date(2026, 1, 2))])
+
+    assert "1 day left" in capsys.readouterr().out
