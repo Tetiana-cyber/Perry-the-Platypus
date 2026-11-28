@@ -43,6 +43,9 @@ def get_handlers(
     def find_note() -> None:
         query = ui.prompt("Search text: ")
         results = notes.search_notes(query)
+        if not results:
+            ui.info("No matching notes found.")
+            return
         ui.show_notes(results)
 
     def add_tag() -> None:
