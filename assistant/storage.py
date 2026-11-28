@@ -43,10 +43,10 @@ def load_data(path: Path) -> dict:
 
     if not isinstance(data, dict):
         raise ValueError("Data file must contain a JSON object.")
-    if data.get("schema_version") != SCHEMA_VERSION:
-        raise ValueError(
-            f"Unsupported data schema version: {data.get('schema_version')!r}"
-        )
+    version = data.get("schema_version")
+    # True == 1 and 1.0 == 1 in Python, so check the exact type as well.
+    if type(version) is not int or version != SCHEMA_VERSION:
+        raise ValueError(f"Unsupported data schema version: {version!r}")
     for key in ("contacts", "notes"):
         if not isinstance(data.get(key), list):
             raise ValueError(f"Data file must contain a '{key}' list.")
@@ -60,14 +60,15 @@ def save_data(data: dict, path: Path) -> None:
     replaces the data file in one step. The folder is created on the
     first save.
     """
-    # Serialize before touching the disk, so a TypeError for a value
-    # JSON cannot store leaves no partial file behind.
+    # Serialize and encode before touching the disk: a TypeError for a
+    # value JSON cannot store or a UnicodeEncodeError for text UTF-8
+    # cannot encode then leaves no temporary file behind.
     text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    payload = text.encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
 
     temp_file = tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
+        "wb",
         dir=path.parent,
         prefix=f".{path.name}.",
         suffix=".tmp",
@@ -76,7 +77,7 @@ def save_data(data: dict, path: Path) -> None:
     temp_path = Path(temp_file.name)
     try:
         with temp_file:
-            temp_file.write(text)
+            temp_file.write(payload)
             temp_file.flush()
             os.fsync(temp_file.fileno())
         os.replace(temp_path, path)

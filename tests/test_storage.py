@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -133,6 +135,16 @@ def test_unserializable_value_leaves_previous_file(data_path):
     assert data_path.read_bytes() == before
 
 
+def test_unencodable_text_leaves_no_temp_file(data_path):
+    storage.save_data(EMPTY, data_path)
+    before = data_path.read_bytes()
+    broken = {**EMPTY, "notes": [{"id": "1", "text": "\ud800", "tags": []}]}
+    with pytest.raises(UnicodeEncodeError):
+        storage.save_data(broken, data_path)
+    assert data_path.read_bytes() == before
+    assert [p.name for p in data_path.parent.iterdir()] == ["data.json"]
+
+
 def test_data_files_are_ignored_by_git():
     root = Path(main.__file__).resolve().parent
     ignored = (root / ".gitignore").read_text().splitlines()
@@ -149,6 +161,9 @@ def test_data_files_are_ignored_by_git():
         "{not json",
         "[]",
         '{"schema_version": 2, "contacts": [], "notes": []}',
+        '{"schema_version": true, "contacts": [], "notes": []}',
+        '{"schema_version": 1.0, "contacts": [], "notes": []}',
+        '{"schema_version": "1", "contacts": [], "notes": []}',
         '{"contacts": [], "notes": []}',
         '{"schema_version": 1, "contacts": {}, "notes": []}',
         '{"schema_version": 1, "contacts": []}',
@@ -211,17 +226,91 @@ def test_main_callback_writes_real_file(monkeypatch, tmp_path):
     assert json.loads(path.read_text(encoding="utf-8")) == EMPTY
 
 
-def test_main_does_not_start_or_overwrite_on_corrupt_file(
-    monkeypatch, tmp_path
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{not json",
+        '{"schema_version": true, "contacts": [], "notes": [], "x": 1}',
+        '{"schema_version": 1.0, "contacts": [], "notes": [], "x": 1}',
+    ],
+)
+def test_main_does_not_start_or_overwrite_on_invalid_file(
+    monkeypatch, tmp_path, content
 ):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     path = tmp_path / ".personal_assistant" / "data.json"
     path.parent.mkdir()
-    path.write_text("{not json", encoding="utf-8")
+    path.write_text(content, encoding="utf-8")
     monkeypatch.setattr(
         cli, "run", lambda *args, **kwargs: pytest.fail("CLI started")
     )
 
     main.main()
 
-    assert path.read_text(encoding="utf-8") == "{not json"
+    assert path.read_text(encoding="utf-8") == content
+
+
+# AC5 end to end: every operation runs in a separate application start.
+
+ROOT = Path(main.__file__).resolve().parent
+
+
+def run_app(home: Path, commands: str) -> str:
+    """Start main.py as a user would, with home pointed at tmp_path."""
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "main.py")],
+        cwd=home,
+        env={"HOME": str(home), "USERPROFILE": str(home)},
+        input=commands,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert result.stderr == ""
+    return result.stdout
+
+
+def test_contact_survives_restart_after_create_update_delete(tmp_path):
+    path = tmp_path / ".personal_assistant" / "data.json"
+
+    output = run_app(
+        tmp_path,
+        "add-contact\nOlena\nKyiv\n0501234567\nolena@example.com\n"
+        "30.11.1990\nexit\n",
+    )
+    assert "added" in output
+    saved = storage.load_data(path)["contacts"]
+    assert saved == [
+        {
+            "name": "Olena",
+            "address": "Kyiv",
+            "phone": "0501234567",
+            "email": "olena@example.com",
+            "birthday": "1990-11-30",
+        }
+    ]
+
+    # The second start can only edit Olena if she was loaded from disk.
+    output = run_app(
+        tmp_path,
+        "edit-contact\nOlena\nHanna\n-\n\nnew@example.com\n\nexit\n",
+    )
+    assert "updated" in output
+    saved = storage.load_data(path)["contacts"]
+    assert saved == [
+        {
+            "name": "Hanna",
+            "address": None,
+            "phone": "0501234567",
+            "email": "new@example.com",
+            "birthday": "1990-11-30",
+        }
+    ]
+
+    output = run_app(tmp_path, "delete-contact\nHanna\ny\nexit\n")
+    assert "deleted" in output
+    assert storage.load_data(path) == EMPTY
+
+    output = run_app(tmp_path, "list-contacts\nexit\n")
+    assert "empty" in output.lower()
