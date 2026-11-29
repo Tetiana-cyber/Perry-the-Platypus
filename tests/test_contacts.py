@@ -486,11 +486,52 @@ def test_save_error_propagates_without_success(monkeypatch, book):
 # ---------- AB-01 clarifications (review 29.11) ----------
 
 
-@pytest.mark.parametrize("value", ["1.2.2000", "01.02.2000", "1.02.2000"])
-def test_birthday_input_with_or_without_leading_zero(value):
-    contact = Contact("Anna", birthday=value)
+def test_birthday_strict_input_stored_as_iso():
+    contact = Contact("Anna", birthday=" 01.02.2000 ")
     assert contact.birthday == date(2000, 2, 1)
     assert contact.to_dict()["birthday"] == "2000-02-01"
+
+
+# ---------- BUG-02: DD.MM.YYYY (zeros optional) and a minimal year ----------
+
+
+@pytest.mark.parametrize("value", ["1.2.1990", "01.2.1990", "1.02.1990"])
+def test_birthday_leading_zeros_optional(value):
+    contact = Contact("Anna", birthday=value)
+    assert contact.birthday == date(1990, 2, 1)
+    assert contact.to_dict()["birthday"] == "1990-02-01"
+
+
+@pytest.mark.parametrize(
+    "value", ["01.02.90", "1.2.90", "01-02-1990", "1990-02-01", "01.02.19900"]
+)
+def test_birthday_other_formats_invalid(value):
+    with pytest.raises(ValueError, match="DD.MM.YYYY"):
+        Birthday(value)
+
+
+@pytest.mark.parametrize("value", ["01.01.0001", "31.12.1899", "05.03.1090"])
+def test_birthday_year_too_early(value):
+    with pytest.raises(ValueError, match="1900 or later"):
+        Birthday(value)
+
+
+def test_birthday_min_year_accepted():
+    assert Birthday("01.01.1900").value == date(1900, 1, 1)
+
+
+def test_load_rejects_too_early_birthday():
+    with pytest.raises(ValueError, match="1900 or later"):
+        AddressBook.from_dict([{"name": "A", "birthday": "0001-01-01"}])
+
+
+def test_add_handler_reprompts_bad_birthday(run, book):
+    fake, saves = run(
+        "add-contact", "Carl", "", "", "", "01.01.1899", "1.2.1990"
+    )
+    assert saves == 1
+    assert book.get_contact("Carl").birthday == date(1990, 2, 1)
+    assert any("1900 or later" in text for kind, text in fake.messages)
 
 
 def test_load_reads_strict_iso_birthday():
@@ -517,3 +558,44 @@ def test_phone_and_email_edges_trimmed_on_add_edit_load(book):
 def test_phone_inner_spaces_still_invalid(phone):
     with pytest.raises(ValueError):
         Phone(phone)
+
+
+# ---------- BUG-01: edit with the same values does not save ----------
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        # name, address, phone, email, birthday
+        ("Anna", "", "", "", ""),
+        (" Anna ", " Kyiv, Khreshchatyk 1 ", "0501234567", "", "01.12.1990"),
+        ("", "", "", " anna@example.com ", ""),
+    ],
+)
+def test_edit_same_values_is_nothing_changed(run, book, answers):
+    before = book.to_dict()
+    fake, saves = run("edit-contact", "anna", *answers)
+    assert saves == 0
+    assert fake.messages[-1] == ("info", "Nothing changed.")
+    assert book.to_dict() == before
+
+
+def test_edit_clearing_empty_field_is_nothing_changed(run, book):
+    fake, saves = run("edit-contact", "bob", "", "-", "-", "-", "-")
+    assert saves == 0
+    assert fake.messages[-1] == ("info", "Nothing changed.")
+
+
+def test_edit_name_case_change_is_saved(run, book):
+    fake, saves = run("edit-contact", "anna", "ANNA", "", "", "", "")
+    assert saves == 1
+    assert book.get_contact("anna").name == "ANNA"
+    assert fake.messages[-1] == ("ok", "Contact 'ANNA' updated.")
+
+
+def test_edit_one_real_change_among_same_values_is_saved(run, book):
+    fake, saves = run(
+        "edit-contact", "anna", "Anna", "", "0670000000", "", "01.12.1990"
+    )
+    assert saves == 1
+    assert book.get_contact("Anna").phone == "0670000000"
