@@ -11,10 +11,22 @@ import tempfile
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+# Record fields from the JSON schema in CONTRIBUTING.md.
+CONTACT_FIELDS = frozenset({"name", "address", "phone", "email", "birthday"})
+NOTE_FIELDS = frozenset({"id", "text", "tags"})
 
 
 class SaveError(OSError):
     """Report that the current in-memory changes could not be saved."""
+
+
+def _names(keys: set[str]) -> str:
+    """List keys for an error message.
+
+    repr() escapes control characters and lone surrogates, so the
+    message can always be printed.
+    """
+    return ", ".join(repr(key) for key in sorted(keys))
 
 
 def _empty_data() -> dict:
@@ -41,6 +53,15 @@ def load_data(path: Path) -> dict:
     except json.JSONDecodeError as error:
         raise ValueError(f"Data file is not valid JSON: {path}") from error
 
+    # JSON escapes such as \ud800 can create text that UTF-8 cannot hold:
+    # it could not be printed and would make every later save fail.
+    try:
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError(
+            f"Data file contains text that is not valid Unicode: {path}"
+        ) from error
+
     if not isinstance(data, dict):
         raise ValueError("Data file must contain a JSON object.")
     version = data.get("schema_version")
@@ -52,9 +73,21 @@ def load_data(path: Path) -> dict:
             raise ValueError(f"Data file must contain a '{key}' list.")
     # Keys this version does not know would be dropped by the next save,
     # so refuse the file instead of losing them silently.
-    unknown = sorted(set(data) - {"schema_version", "contacts", "notes"})
+    unknown = set(data) - {"schema_version", "contacts", "notes"}
     if unknown:
-        raise ValueError(f"Data file has unknown keys: {', '.join(unknown)}")
+        raise ValueError(f"Data file has unknown keys: {_names(unknown)}")
+    for key, label, fields in (
+        ("contacts", "Contact", CONTACT_FIELDS),
+        ("notes", "Note", NOTE_FIELDS),
+    ):
+        for number, record in enumerate(data[key], start=1):
+            if not isinstance(record, dict):
+                raise ValueError(f"{label} {number} must be a JSON object.")
+            unknown = set(record) - fields
+            if unknown:
+                raise ValueError(
+                    f"{label} {number} has unknown fields: {_names(unknown)}"
+                )
     return data
 
 

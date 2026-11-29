@@ -169,6 +169,10 @@ def test_data_files_are_ignored_by_git():
         '{"schema_version": 1, "contacts": {}, "notes": []}',
         '{"schema_version": 1, "contacts": []}',
         '{"schema_version": 1, "contacts": [], "notes": [], "extra": 1}',
+        '{"schema_version": 1, "contacts": [], "notes": [], "\\ud800": 1}',
+        '{"schema_version": 1, "contacts": [{"name": "\\ud800"}], '
+        '"notes": []}',
+        '{"schema_version": 1, "contacts": [], "notes": [5]}',
     ],
 )
 def test_invalid_file_raises_value_error(data_path, content):
@@ -329,6 +333,13 @@ ANNA = {
 }
 
 
+NOTE_RECORD = {
+    "id": "6f1c1f9e-0000-4000-8000-000000000003",
+    "text": "Hi",
+    "tags": [],
+}
+
+
 def write_data(path: Path, contacts: list) -> bytes:
     """Write a data file by hand, bypassing save_data validation."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -347,6 +358,7 @@ def write_data(path: Path, contacts: list) -> bytes:
         [{**ANNA, "phone": 501234567}],
         [{**ANNA, "birthday": "31.12.2000"}],
         [ANNA, {**ANNA, "name": "anna"}],
+        [{**ANNA, "nickname": "Ann"}],
     ],
 )
 def test_invalid_record_stops_start_and_keeps_file(tmp_path, contacts):
@@ -359,6 +371,59 @@ def test_invalid_record_stops_start_and_keeps_file(tmp_path, contacts):
     assert f"The data file was not changed: {path}" in output
     assert "Commands:" not in output
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("key", "record", "message"),
+    [
+        ("contacts", {**ANNA, "nickname": "Ann"}, "Contact 1 has unknown"),
+        ("notes", {**NOTE_RECORD, "pinned": True}, "Note 1 has unknown"),
+    ],
+)
+def test_unknown_record_field_is_rejected_not_dropped(
+    data_path, key, record, message
+):
+    data = {"schema_version": 1, "contacts": [], "notes": []}
+    data[key] = [record]
+    data_path.parent.mkdir()
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        storage.load_data(data_path)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"schema_version": 1, "contacts": [], "notes": [], "\\ud800": 1}',
+        '{"schema_version": 1, "contacts": [], "notes": [], "a\\nb": 1}',
+        '{"schema_version": 1, "contacts": '
+        '[{"name": "\\ud800", "address": null}], "notes": []}',
+    ],
+)
+def test_unprintable_text_in_file_is_reported_without_crash(tmp_path, content):
+    path = tmp_path / ".personal_assistant" / "data.json"
+    path.parent.mkdir()
+    path.write_text(content, encoding="utf-8")
+
+    output = run_app(tmp_path, "exit\n")  # fails on any traceback
+
+    assert "Could not load data" in output
+    assert "Commands:" not in output
+    assert path.read_text(encoding="utf-8") == content
+
+
+def test_unknown_keys_are_escaped_in_the_message(data_path):
+    data_path.parent.mkdir()
+    data_path.write_text(
+        '{"schema_version": 1, "contacts": [], "notes": [], "a\\nb": 1}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError) as error:
+        storage.load_data(data_path)
+
+    assert str(error.value) == "Data file has unknown keys: 'a\\nb'"
 
 
 def test_unreadable_data_path_stops_start(tmp_path):
