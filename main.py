@@ -1,5 +1,6 @@
 """Compose the application and start the CLI."""
 
+import sys
 from pathlib import Path
 
 from assistant import cli, storage, ui
@@ -7,7 +8,19 @@ from assistant.contacts import AddressBook
 from assistant.notes import NoteBook
 
 
+def _keep_output_printable() -> None:
+    """Print characters the terminal cannot encode as escapes.
+
+    A terminal in cp1252 or another non-UTF-8 encoding would otherwise
+    raise UnicodeEncodeError on the first Cyrillic name or path.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="backslashreplace")
+
+
 def main() -> None:
+    _keep_output_printable()
     path = Path.home() / ".personal_assistant" / "data.json"
     try:
         data = storage.load_data(path)

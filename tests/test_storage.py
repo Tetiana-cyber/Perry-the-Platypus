@@ -661,3 +661,59 @@ def test_unsaved_changes_are_reported_when_input_ends(
     run_session(monkeypatch, tmp_path, BREAK, *ADD_BOB)
 
     assert "Unsaved changes will be lost." in capsys.readouterr().out
+
+
+# ST-02: no output crashes on a terminal that is not UTF-8.
+
+OLENA = {**ANNA, "name": "Олена"}
+OLENA_ESCAPED = "\\u041e\\u043b\\u0435\\u043d\\u0430"
+
+
+def test_cyrillic_data_prints_on_non_utf8_terminal(tmp_path):
+    storage.save_data(
+        {"schema_version": 1, "contacts": [OLENA], "notes": []},
+        tmp_path / ".personal_assistant" / "data.json",
+    )
+
+    output = run_app(
+        tmp_path, "list-contacts\nexit\n", PYTHONIOENCODING="cp1252"
+    )
+
+    assert OLENA_ESCAPED in output
+    assert "charmap" not in output
+
+
+def test_cyrillic_data_prints_as_is_on_utf8_terminal(tmp_path):
+    storage.save_data(
+        {"schema_version": 1, "contacts": [OLENA], "notes": []},
+        tmp_path / ".personal_assistant" / "data.json",
+    )
+
+    output = run_app(
+        tmp_path, "list-contacts\nexit\n", PYTHONIOENCODING="utf-8"
+    )
+
+    assert "Олена" in output
+
+
+def test_model_load_error_prints_on_non_utf8_terminal(tmp_path):
+    path = tmp_path / ".personal_assistant" / "data.json"
+    before = write_data(path, [OLENA, OLENA])
+
+    output = run_app(tmp_path, "exit\n", PYTHONIOENCODING="cp1252")
+
+    assert f"Duplicate contact '{OLENA_ESCAPED}'" in output
+    assert path.read_bytes() == before
+
+
+def test_cyrillic_home_path_prints_on_non_utf8_terminal(tmp_path):
+    home = tmp_path / "Олена"
+    path = home / ".personal_assistant" / "data.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{broken", encoding="utf-8")
+
+    output = run_app(home, "exit\n", PYTHONIOENCODING="cp1252")
+
+    assert "Could not load data" in output
+    assert OLENA_ESCAPED in output  # the escaped home folder name
+    assert path.read_text(encoding="utf-8") == "{broken"
