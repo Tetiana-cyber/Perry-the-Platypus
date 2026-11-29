@@ -8,17 +8,40 @@ from uuid import uuid4
 class Note:
     """Hold a note's identifier, text, and independent tag list."""
 
-    def __init__(self, text: str) -> None:
-        self.id = str(uuid4())
+    def __init__(
+        self,
+        text: str,
+        *,
+        note_id: str | None = None,
+        tags: list[str] | None = None,
+    ) -> None:
+        self.id = note_id if note_id is not None else str(uuid4())
         self.text = text
-        self.tags: list[str] = []
+        self.tags: list[str] = list(tags) if tags is not None else []
 
     def to_dict(self) -> dict:
-        raise NotImplementedError("Note serialization is not available yet.")
+        return {
+            "id": self.id,
+            "text": self.text,
+            "tags": list(self.tags),
+        }
 
     @classmethod
     def from_dict(cls, data: dict) -> Note:
-        raise NotImplementedError("Note restoration is not available yet.")
+        if not isinstance(data, dict):
+            raise ValueError("Note data must be a dictionary.")
+        note_id = data.get("id")
+        text = data.get("text")
+        tags = data.get("tags", [])
+        if not isinstance(note_id, str) or not note_id.strip():
+            raise ValueError("Note id must be a non-empty string.")
+        if not isinstance(text, str):
+            raise ValueError("Note text must be a string.")
+        if not isinstance(tags, list) or not all(
+            isinstance(t, str) for t in tags
+        ):
+            raise ValueError("Note tags must be a list of strings.")
+        return cls(text=text, note_id=note_id, tags=tags)
 
 
 class NoteBook:
@@ -27,38 +50,120 @@ class NoteBook:
     def __init__(self) -> None:
         self._notes: dict[str, Note] = {}
 
+    @staticmethod
+    def _normalize_tag(tag: str) -> str:
+        return tag.strip().casefold()
+
+    @classmethod
+    def _normalize_tags(cls, tags: list[str] | str) -> list[str]:
+        raw_items = tags.split(",") if isinstance(tags, str) else list(tags)
+        if not raw_items:
+            raise ValueError("Tags list cannot be empty.")
+        normalized: list[str] = []
+        for item in raw_items:
+            if not isinstance(item, str):
+                raise ValueError("Each tag must be a string.")
+            tag = cls._normalize_tag(item)
+            if not tag:
+                raise ValueError("Tag cannot be empty.")
+            if tag not in normalized:
+                normalized.append(tag)
+        return normalized
+
+    @staticmethod
+    def _validate_text(text: str) -> str:
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Note text cannot be empty.")
+        return text
+
     def add_note(self, text: str) -> Note:
-        raise NotImplementedError("Adding notes is not available yet.")
+        clean_text = self._validate_text(text)
+        note = Note(text=clean_text)
+        self._notes[note.id] = note
+        return note
 
     def get_note(self, note_id: str) -> Note:
-        raise NotImplementedError("Note lookup is not available yet.")
+        if note_id not in self._notes:
+            raise ValueError(f"Note with ID '{note_id}' was not found.")
+        return self._notes[note_id]
 
     def list_notes(self) -> list[Note]:
         return list(self._notes.values())
 
     def update_note(self, note_id: str, text: str) -> Note:
-        raise NotImplementedError("Editing notes is not available yet.")
+        clean_text = self._validate_text(text)
+        note = self.get_note(note_id)
+        note.text = clean_text
+        return note
 
     def delete_note(self, note_id: str) -> None:
-        raise NotImplementedError("Deleting notes is not available yet.")
+        self.get_note(note_id)
+        del self._notes[note_id]
 
     def search_notes(self, query: str) -> list[Note]:
-        raise NotImplementedError("Searching notes is not available yet.")
+        if not isinstance(query, str):
+            raise ValueError("Search query cannot be empty.")
+        normalized = query.strip().casefold()
+        if not normalized:
+            raise ValueError("Search query cannot be empty.")
+        return [
+            note
+            for note in self._notes.values()
+            if normalized in note.text.casefold()
+        ]
 
     def add_tags(self, note_id: str, tags: list[str]) -> Note:
-        raise NotImplementedError("Adding tags is not available yet.")
+        normalized_tags = self._normalize_tags(tags)
+        note = self.get_note(note_id)
+        current_tags: list[str] = []
+        for existing in note.tags:
+            norm_existing = self._normalize_tag(existing)
+            if norm_existing and norm_existing not in current_tags:
+                current_tags.append(norm_existing)
+        for tag in normalized_tags:
+            if tag not in current_tags:
+                current_tags.append(tag)
+        note.tags = current_tags
+        return note
 
     def find_by_tag(self, tag: str) -> list[Note]:
-        raise NotImplementedError("Tag lookup is not available yet.")
+        if not isinstance(tag, str):
+            raise ValueError("Tag for search cannot be empty.")
+        normalized = self._normalize_tag(tag)
+        if not normalized:
+            raise ValueError("Tag for search cannot be empty.")
+        return [
+            note
+            for note in self._notes.values()
+            if any(self._normalize_tag(t) == normalized for t in note.tags)
+        ]
 
     def sort_by_tags(self, tags: list[str]) -> list[Note]:
-        raise NotImplementedError("Sorting by tags is not available yet.")
+        priority_tags = self._normalize_tags(tags)
+        priority_set = set(priority_tags)
+
+        def sort_key(note: Note) -> tuple[int, int, str]:
+            note_norm_tags = [self._normalize_tag(t) for t in note.tags]
+            matched_indices = [
+                priority_tags.index(t)
+                for t in note_norm_tags
+                if t in priority_set
+            ]
+            if matched_indices:
+                return (0, min(matched_indices), note.id)
+            return (1, len(priority_tags), note.id)
+
+        return sorted(self._notes.values(), key=sort_key)
 
     def to_dict(self) -> list[dict]:
         return [note.to_dict() for note in self.list_notes()]
 
     @classmethod
     def from_dict(cls, data: list[dict]) -> NoteBook:
-        if data != []:
-            raise NotImplementedError("Loading notes is not available yet.")
-        return cls()
+        if not isinstance(data, list):
+            raise ValueError("Notes data must be a list.")
+        book = cls()
+        for item in data:
+            note = Note.from_dict(item)
+            book._notes[note.id] = note
+        return book
