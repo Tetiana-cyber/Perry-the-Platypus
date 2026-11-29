@@ -84,6 +84,172 @@ def test_menu_dispatch_and_input_recovery(monkeypatch, capsys, exit_command):
     save.assert_not_called()
 
 
+def test_startup_help_lists_all_required_commands_once(monkeypatch, capsys):
+    enter(monkeypatch, "exit")
+    save = Mock()
+
+    cli.run(AddressBook(), NoteBook(), save, has_unsaved_changes=lambda: False)
+
+    heading, *lines = capsys.readouterr().out.splitlines()
+    names = [line.strip() for line in lines]
+    assert heading == "Commands:"
+    assert names == sorted(set(names))
+    assert {
+        "add-contact",
+        "list-contacts",
+        "edit-contact",
+        "delete-contact",
+        "find-contact",
+        "birthdays",
+        "add-note",
+        "list-notes",
+        "edit-note",
+        "delete-note",
+        "find-note",
+        "help",
+        "retry-save",
+        "exit",
+        "close",
+    } <= set(names)
+    save.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "name", ["add-contact", "help", "close", "retry-save"]
+)
+def test_duplicate_command_is_rejected_before_input(monkeypatch, capsys, name):
+    handler = Mock()
+    monkeypatch.setattr(
+        note_commands, "get_handlers", lambda notes, on_change: {name: handler}
+    )
+    prompts = enter(monkeypatch)
+    save = Mock()
+
+    with pytest.raises(ValueError, match=f"Duplicate command name: {name}$"):
+        cli.run(
+            AddressBook(), NoteBook(), save, has_unsaved_changes=lambda: False
+        )
+
+    assert prompts == []
+    assert capsys.readouterr().out == ""
+    handler.assert_not_called()
+    save.assert_not_called()
+
+
+def test_contact_commands_save_only_mutations_and_restore_after_restart(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    save = Mock(wraps=storage.save_data)
+    monkeypatch.setattr(storage, "save_data", save)
+    enter(
+        monkeypatch,
+        "add-contact",
+        "",  # Invalid name.
+        "add-contact",
+        "Contact Example",
+        "",
+        "invalid",
+        "0123456789",
+        "",
+        "",
+        "list-contacts",
+        "find-contact",
+        "phone",
+        "0123",
+        "birthdays",
+        "0",
+        "",
+        "edit-contact",
+        "Contact Example",
+        "Updated Example",
+        "",
+        "",
+        "",
+        "",
+        "delete-contact",
+        "Updated Example",
+        "n",
+        "exit",
+    )
+
+    main.main()
+
+    output = capsys.readouterr().out
+    assert "Error: Name cannot be empty." in output
+    assert "Error: Phone must contain exactly 10 digits" in output
+    assert output.count("  Phone: 0123456789") == 2
+    assert "No birthdays found" in output
+    assert "Deletion cancelled." in output
+    assert [
+        [contact["name"] for contact in call.args[0]["contacts"]]
+        for call in save.call_args_list
+    ] == [["Contact Example"], ["Updated Example"]]
+
+    enter(
+        monkeypatch,
+        "list-contacts",
+        "delete-contact",
+        "Updated Example",
+        "y",
+        "list-contacts",
+        "close",
+    )
+    main.main()
+
+    assert "Updated Example\n  Phone: 0123456789" in capsys.readouterr().out
+    assert save.call_count == 3
+    path = tmp_path / ".personal_assistant" / "data.json"
+    assert storage.load_data(path)["contacts"] == []
+
+
+def test_contact_save_failure_keeps_previous_file_and_retries_once(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    path = tmp_path / ".personal_assistant" / "data.json"
+    save_data = storage.save_data
+    save_data({"schema_version": 1, "contacts": [], "notes": []}, path)
+    existing = path.read_bytes()
+    replace = storage.os.replace
+    attempts = []
+
+    def fail_once(source, target):
+        assert Path(target) == path
+        assert path.read_bytes() == existing
+        attempts.append(target)
+        if len(attempts) == 1:
+            raise OSError("Synthetic replace failure.")
+        return replace(source, target)
+
+    monkeypatch.setattr(storage.os, "replace", fail_once)
+    enter(
+        monkeypatch,
+        "add-contact",
+        "Contact Example",
+        "",
+        "",
+        "",
+        "",
+        "list-contacts",
+        "retry-save",
+        "exit",
+    )
+
+    main.main()
+
+    output = capsys.readouterr().out
+    assert "Error: Save failed: Synthetic replace failure." in output
+    assert "Type retry-save" in output
+    assert "Contact Example\n" in output
+    assert "Contact 'Contact Example' added." not in output
+    assert output.count("Changes saved.") == 1
+    assert len(attempts) == 2
+    assert [item["name"] for item in storage.load_data(path)["contacts"]] == [
+        "Contact Example"
+    ]
+
+
 @pytest.mark.parametrize(
     ("typo", "expected"),
     [
