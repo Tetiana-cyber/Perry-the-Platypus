@@ -10,6 +10,8 @@ import re
 from datetime import date, datetime, timedelta
 
 DATE_INPUT_FORMAT = "%d.%m.%Y"
+# Earliest accepted birth year; rejects typos such as 0001 or 1090.
+MIN_BIRTH_YEAR = 1900
 CONTACT_FIELDS = ("name", "address", "phone", "email", "birthday")
 
 
@@ -87,9 +89,10 @@ class Email(Field[str]):
 
 
 class Birthday(Field[date]):
-    """Real date not in the future.
+    """Real date from MIN_BIRTH_YEAR up to today.
 
-    Accepts a date object or a "DD.MM.YYYY" string.
+    Accepts a date object or a DD.MM.YYYY string; leading zeros in day
+    and month are optional (1.2.1990), the year needs four digits.
     """
 
     def validate(self, value):
@@ -106,6 +109,10 @@ class Birthday(Field[date]):
                 ) from None
         elif not isinstance(value, date):
             raise ValueError("Birthday must be a date.")
+        if value.year < MIN_BIRTH_YEAR:
+            raise ValueError(
+                f"Birthday year must be {MIN_BIRTH_YEAR} or later."
+            )
         if value > date.today():
             raise ValueError("Birthday cannot be in the future.")
         return value

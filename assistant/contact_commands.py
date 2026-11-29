@@ -14,6 +14,7 @@ from assistant.contacts import (
     Address,
     AddressBook,
     Birthday,
+    Contact,
     Email,
     Field,
     Phone,
@@ -116,10 +117,13 @@ def get_handlers(
             else:
                 changes[field] = raw
 
-        if not changes:
-            ui.info("Nothing changed.")
-            return
         try:
+            # Normalize the new values the same way the model stores them,
+            # so retyping an old value is not counted as a change.
+            candidate = Contact(**{**contact.values(), **changes})
+            if candidate.values() == contact.values():
+                ui.info("Nothing changed.")
+                return
             updated = book.update_contact(contact.name, **changes)
         except ValueError as error:
             ui.error(f"{error} No changes were made.")
