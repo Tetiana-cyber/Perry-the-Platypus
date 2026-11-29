@@ -47,6 +47,7 @@ def _ask_optional(label: str, field_class: type[Field]) -> str | None:
 
 
 def _show_value(value: object) -> object:
+    """Format a value for an edit prompt; None is shown as '-'."""
     if value is None:
         return CLEAR_MARK
     if hasattr(value, "strftime"):
@@ -60,6 +61,7 @@ def get_handlers(
     """Return contact command handlers: {command name: handler}."""
 
     def add_contact() -> None:
+        """Ask for the fields one by one and add a contact."""
         name = ui.prompt("Name: ").strip()
         if not name:
             ui.error("Name cannot be empty.")
@@ -85,6 +87,7 @@ def get_handlers(
         ui.success(f"Contact '{contact.name}' added.")
 
     def list_contacts() -> None:
+        """Show all contacts."""
         contacts = book.list_contacts()
         if not contacts:
             ui.info("Address book is empty.")
@@ -92,6 +95,7 @@ def get_handlers(
         ui.show_contacts(contacts)
 
     def edit_contact() -> None:
+        """Change fields of a contact; save only if something changed."""
         try:
             contact = book.get_contact(ui.prompt("Contact name: "))
         except ValueError as error:
@@ -132,6 +136,7 @@ def get_handlers(
         ui.success(f"Contact '{updated.name}' updated.")
 
     def delete_contact() -> None:
+        """Delete a contact after confirmation."""
         try:
             contact = book.get_contact(ui.prompt("Contact name: "))
         except ValueError as error:
@@ -146,6 +151,7 @@ def get_handlers(
         ui.success(f"Contact '{contact.name}' deleted.")
 
     def find_contact() -> None:
+        """Search contacts by name or phone."""
         field = ui.prompt("Search by (name/phone): ").strip().casefold()
         query = ui.prompt("Search text: ")
         try:
@@ -159,6 +165,7 @@ def get_handlers(
         ui.show_contacts(results)
 
     def birthdays() -> None:
+        """Show birthdays exactly in N days or within the next N days."""
         raw_days = ui.prompt("Days from today: ").strip()
         if not re.fullmatch(r"[0-9]+", raw_days):
             ui.error("Days must be a non-negative whole number.")

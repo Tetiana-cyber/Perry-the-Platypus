@@ -1,3 +1,21 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "perry-the-platypus"
+version = "1.0.0"
+description = "Personal assistant CLI for contacts and notes"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+perry = "assistant.app:main"
+
+[tool.setuptools]
+packages = ["assistant"]
+
 [tool.ruff]
 line-length = 79
 target-version = "py312"

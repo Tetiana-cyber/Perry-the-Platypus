@@ -13,22 +13,30 @@ from assistant.notes import Note
 
 
 def prompt(label: str) -> str:
+    """Ask the user for a line of input."""
     return input(label)
 
 
 def success(message: str) -> None:
+    """Print a message about a completed action."""
     print(message)
 
 
 def error(message: str) -> None:
+    """Print an error message with the 'Error:' prefix."""
     print(f"Error: {message}")
 
 
 def info(message: str) -> None:
+    """Print a neutral message."""
     print(message)
 
 
 def _display_width(text: str) -> int:
+    """Return how many terminal cells the text takes.
+
+    Wide characters count as two; combining marks count as zero.
+    """
     return sum(
         2 if east_asian_width(char) in {"F", "W"} else 1
         for char in text
@@ -37,6 +45,7 @@ def _display_width(text: str) -> int:
 
 
 def _cell_lines(text: str, width: int) -> list[str]:
+    """Wrap text to fit a table cell of the given width."""
     lines = []
     for paragraph in text.split("\n"):
         wrapped = wrap(paragraph, width) or [""]
@@ -53,6 +62,7 @@ def _show_table(
     first_width: int,
     terminal_width: int,
 ) -> None:
+    """Print rows as a two-column table that fits the terminal."""
     second_width = terminal_width - first_width - 3
     first_heading, second_heading = headings
     info(f"{first_heading:<{first_width}} | {second_heading}")
@@ -68,6 +78,7 @@ def _show_table(
 
 
 def _contact_details(contact: Contact) -> Iterable[str]:
+    """Yield 'Label: value' lines for the fields that are set."""
     birthday = contact.birthday
     fields = (
         ("Address", contact.address),
@@ -104,10 +115,12 @@ def show_contacts(contacts: Iterable[Contact]) -> None:
 
 
 def _note_tags(note: Note) -> str:
+    """Return the 'Tags: ...' line of a note."""
     return f"Tags: {', '.join(note.tags)}"
 
 
 def _note_details(note: Note) -> str:
+    """Return the note text with its tags line, if any."""
     if note.tags:
         return f"{note.text}\n{_note_tags(note)}"
     return note.text

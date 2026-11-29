@@ -19,10 +19,12 @@ class Field[T]:
     """Base class for a validated contact field."""
 
     def __init__(self, value: object) -> None:
+        """Store the value after validating it."""
         self.value = value
 
     @property
     def value(self) -> T:
+        """Return the validated value."""
         return self._value
 
     @value.setter
@@ -34,6 +36,7 @@ class Field[T]:
         return value
 
     def __str__(self) -> str:
+        """Return the value as text."""
         return str(self.value)
 
 
@@ -41,6 +44,7 @@ class Name(Field[str]):
     """Required contact name: trimmed, not empty."""
 
     def validate(self, value):
+        """Return the trimmed name; raise ValueError if it is empty."""
         if not isinstance(value, str) or not value.strip():
             raise ValueError("Name cannot be empty.")
         return value.strip()
@@ -50,6 +54,7 @@ class Address(Field[str]):
     """Free-text address: trimmed, not empty."""
 
     def validate(self, value):
+        """Return the trimmed address; raise ValueError if it is empty."""
         if not isinstance(value, str) or not value.strip():
             raise ValueError("Address cannot be empty.")
         return value.strip()
@@ -59,6 +64,7 @@ class Phone(Field[str]):
     """Local phone number: exactly 10 ASCII digits, stored as str."""
 
     def validate(self, value):
+        """Return the phone if it has exactly 10 ASCII digits."""
         if not isinstance(value, str):
             raise ValueError("Phone must be text.")
         value = value.strip()
@@ -74,6 +80,7 @@ class Email(Field[str]):
     """Basic syntax check only; the address is not verified to exist."""
 
     def validate(self, value):
+        """Return the email if it has one @ and a dotted domain."""
         if not isinstance(value, str):
             raise ValueError("Email must be text.")
         value = value.strip()
@@ -96,6 +103,7 @@ class Birthday(Field[date]):
     """
 
     def validate(self, value):
+        """Return a date between MIN_BIRTH_YEAR and today."""
         if isinstance(value, datetime):
             value = value.date()
         elif isinstance(value, str):
@@ -140,6 +148,7 @@ class Contact:
         email: str | None = None,
         birthday: date | str | None = None,
     ) -> None:
+        """Validate every field; empty optional values become None."""
         self._name = Name(name)
         self._address = _optional_field(Address, address)
         self._phone = _optional_field(Phone, phone)
@@ -148,22 +157,27 @@ class Contact:
 
     @property
     def name(self) -> str:
+        """Return the contact name."""
         return self._name.value
 
     @property
     def address(self) -> str | None:
+        """Return the address or None."""
         return self._address.value if self._address else None
 
     @property
     def phone(self) -> str | None:
+        """Return the phone number or None."""
         return self._phone.value if self._phone else None
 
     @property
     def email(self) -> str | None:
+        """Return the email or None."""
         return self._email.value if self._email else None
 
     @property
     def birthday(self) -> date | None:
+        """Return the birthday or None."""
         return self._birthday.value if self._birthday else None
 
     def values(self) -> dict:
@@ -171,6 +185,7 @@ class Contact:
         return {field: getattr(self, field) for field in CONTACT_FIELDS}
 
     def to_dict(self) -> dict:
+        """Return a JSON-ready record with the birthday as YYYY-MM-DD."""
         data = self.values()
         if self.birthday:
             data["birthday"] = self.birthday.isoformat()
@@ -193,6 +208,7 @@ class Contact:
         )
 
     def __repr__(self) -> str:
+        """Return a short debug form with the name."""
         return f"Contact({self.name!r})"
 
 
@@ -230,6 +246,7 @@ class AddressBook:
     """Collection of contacts in insertion order, keyed by name."""
 
     def __init__(self) -> None:
+        """Create an empty address book."""
         self._contacts: dict[str, Contact] = {}
 
     def add_contact(
@@ -241,6 +258,11 @@ class AddressBook:
         email: str | None = None,
         birthday: date | str | None = None,
     ) -> Contact:
+        """Validate and add a new contact.
+
+        Raises ValueError if a field is invalid or the name already
+        exists (names are compared without case).
+        """
         contact = Contact(
             name,
             address=address,
@@ -255,12 +277,14 @@ class AddressBook:
         return contact
 
     def get_contact(self, name: str) -> Contact:
+        """Return the contact with this name; raise ValueError if missing."""
         key = _key(name)
         if key not in self._contacts:
             raise ValueError(f"Contact '{name.strip()}' not found.")
         return self._contacts[key]
 
     def list_contacts(self) -> list[Contact]:
+        """Return all contacts in the order they were added."""
         return list(self._contacts.values())
 
     def update_contact(self, name: str, /, **changes: object) -> Contact:
@@ -295,6 +319,7 @@ class AddressBook:
         return new_contact
 
     def delete_contact(self, name: str) -> None:
+        """Delete the contact; raise ValueError if it does not exist."""
         self.get_contact(name)  # raises ValueError if missing
         del self._contacts[_key(name)]
 
@@ -363,6 +388,7 @@ class AddressBook:
         return result
 
     def to_dict(self) -> list[dict]:
+        """Return all contacts as JSON-ready records."""
         return [contact.to_dict() for contact in self._contacts.values()]
 
     @classmethod

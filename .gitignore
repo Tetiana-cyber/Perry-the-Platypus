@@ -11,3 +11,6 @@ data.json
 .env.*
 *.tmp
 .DS_Store
+build/
+dist/
+*.egg-info/
