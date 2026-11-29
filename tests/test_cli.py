@@ -137,6 +137,94 @@ def test_suggestions_use_registered_commands(monkeypatch, capsys):
     handler.assert_not_called()
 
 
+def test_tag_commands_appear_in_startup_menu_and_help(monkeypatch, capsys):
+    enter(monkeypatch, "help", "exit")
+
+    cli.run(
+        AddressBook(), NoteBook(), Mock(), has_unsaved_changes=lambda: False
+    )
+
+    startup, help_menu = capsys.readouterr().out.split("Commands:\n")[1:]
+    for command in ("add-tag", "find-tag", "sort-notes"):
+        assert f"  {command}" in startup.splitlines()
+        assert f"  {command}" in help_menu.splitlines()
+
+
+def test_cli_dispatches_registered_tag_handlers(monkeypatch):
+    notes = NoteBook()
+    save = Mock()
+    handlers = Mock()
+    registry = Mock(
+        return_value={
+            "add-tag": handlers.add_tag,
+            "find-tag": handlers.find_tag,
+            "sort-notes": handlers.sort_notes,
+            "list-notes": handlers.list_notes,
+        }
+    )
+    monkeypatch.setattr(note_commands, "get_handlers", registry)
+    enter(
+        monkeypatch,
+        " ADD-TAG ",
+        "find-tag",
+        "sort-notes",
+        "list-notes",
+        "exit",
+    )
+
+    cli.run(AddressBook(), notes, save, has_unsaved_changes=lambda: False)
+
+    registry.assert_called_once_with(notes, save)
+    assert [call[0] for call in handlers.mock_calls] == [
+        "add_tag",
+        "find_tag",
+        "sort_notes",
+        "list_notes",
+    ]
+    save.assert_not_called()
+
+
+@pytest.mark.parametrize("message", ["Unknown note ID.", "Tags are required."])
+def test_cli_reports_tag_validation_errors(monkeypatch, capsys, message):
+    add_tag = Mock(side_effect=ValueError(message))
+    monkeypatch.setattr(
+        note_commands, "get_handlers", lambda notes, save: {"add-tag": add_tag}
+    )
+    save = Mock()
+    prompts = enter(monkeypatch, "add-tag", "exit")
+
+    cli.run(AddressBook(), NoteBook(), save, has_unsaved_changes=lambda: False)
+
+    assert f"Error: {message}" in capsys.readouterr().out.splitlines()
+    assert prompts == ["Command: ", "Command: "]
+    save.assert_not_called()
+
+
+def test_cli_retries_failed_tag_save_without_dispatching_add_tag_again(
+    monkeypatch, capsys
+):
+    save = Mock(side_effect=[storage.SaveError("Disk unavailable."), None])
+    add_tag = Mock(side_effect=save)
+    monkeypatch.setattr(
+        note_commands, "get_handlers", lambda notes, save: {"add-tag": add_tag}
+    )
+    enter(monkeypatch, "add-tag", "retry-save", "exit")
+
+    cli.run(
+        AddressBook(),
+        NoteBook(),
+        save,
+        has_unsaved_changes=lambda: save.call_count == 1,
+    )
+
+    output = capsys.readouterr().out
+    assert "Error: Save failed: Disk unavailable." in output
+    assert "Changes are still in memory. Type retry-save" in output
+    assert output.count("Changes saved.") == 1
+    assert save.call_count == 2
+    add_tag.assert_called_once_with()
+
+
 def test_retry_save_typo_does_not_save_pending_changes(monkeypatch, capsys):
     save = Mock()
     prompts = enter(monkeypatch, "retry-svae", "exit", "yes")
