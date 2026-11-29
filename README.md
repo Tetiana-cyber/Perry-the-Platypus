@@ -32,6 +32,9 @@ Built by a team of four as a Neoversity Python project.
 
 ## Installation
 
+The project is a Python package. Installing it adds the `perry`
+command, which starts the assistant from any folder.
+
 ### macOS / Linux
 
 ```bash
@@ -40,7 +43,7 @@ cd Perry-the-Platypus
 python3 --version            # must be 3.12+
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-dev.txt
+python -m pip install .
 ```
 
 ### Windows (PowerShell)
@@ -51,16 +54,47 @@ cd Perry-the-Platypus
 py --version                 # must be 3.12+
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
+python -m pip install .
 ```
 
-If PowerShell blocks `Activate.ps1`, run the app with
-`.venv\Scripts\python.exe` instead of `python`. You do not need to
-turn off any system protection.
+If PowerShell blocks `Activate.ps1`, run the commands with
+`.venv\Scripts\python.exe` instead of `python` and start the app
+with `.venv\Scripts\perry.exe`. You do not need to turn off any
+system protection.
+
+### Use `perry` without activating the environment
+
+[pipx](https://pipx.pypa.io/) installs the package into its own
+environment and puts `perry` on your `PATH`, so it works in any new
+terminal:
+
+```bash
+pipx install git+https://github.com/Tetiana-cyber/Perry-the-Platypus.git
+```
+
+### For contributors
+
+To run tests and the linter, install the development tools as well:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pip install -e .
+```
+
+With `-e`, the `perry` command uses your working copy, so code
+changes apply without reinstalling.
 
 ## Run
 
 ```bash
+perry
+```
+
+Run it from any folder while the environment is active. These start
+the same app and are handy in a source checkout:
+
+```bash
+python -m assistant
 python main.py
 ```
 
@@ -311,8 +345,11 @@ data file is never touched.
 ## Project structure
 
 ```text
-main.py                     startup: load data, connect modules, run CLI
+pyproject.toml              package metadata and the `perry` command
+main.py                     starts the app from a source checkout
 assistant/
+  app.py                    startup: load data, connect modules, run CLI
+  __main__.py               `python -m assistant`
   contacts.py               contact fields, validation, AddressBook
   contact_commands.py       contact commands
   notes.py                  Note, NoteBook, tags

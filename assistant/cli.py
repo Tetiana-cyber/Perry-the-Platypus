@@ -21,10 +21,12 @@ def run(
     exit_requested = False
 
     def show_help() -> None:
+        """Print the sorted list of commands."""
         commands = "\n".join(f"  {name}" for name in sorted(handlers))
         ui.info(f"Commands:\n{commands}")
 
     def retry_save() -> None:
+        """Save again after a failed save."""
         if not has_unsaved_changes():
             ui.info("No unsaved changes.")
             return
@@ -32,6 +34,10 @@ def run(
         ui.success("Changes saved.")
 
     def confirm_exit() -> bool:
+        """Return True if it is safe to exit.
+
+        With unsaved changes the user is asked first.
+        """
         if not has_unsaved_changes():
             return True
         ui.error("There are unsaved changes. Use retry-save to save them.")
@@ -45,6 +51,7 @@ def run(
         return answer.strip().casefold() in {"y", "yes"}
 
     def request_exit() -> None:
+        """Handle exit and close: stop the loop if confirmed."""
         nonlocal exit_requested
         exit_requested = confirm_exit()
 
