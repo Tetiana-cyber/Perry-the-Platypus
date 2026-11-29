@@ -333,7 +333,7 @@ the records. Technical rules for contributors are in
 
 | Role | Name | Contribution |
 | --- | --- | --- |
-| Team Lead | Olena H | Tasks: skeleton review, `main.py`, storage (ST-01), integration |
-| Scrum&nbsp;Master | Tetiana | CONTRIBUTING, skeleton (SET-02), CLI, shared UI |
+| Scrum&nbsp;Master | Olena H | Tasks: skeleton review, `main.py`, storage (ST-01), integration |
+| Team Lead | Tetiana | CONTRIBUTING, skeleton (SET-02), CLI, shared UI |
 | Developer A | Nick | Contacts and validation (AB-01–AB-04), command suggestions (CLI-03), presentation |
 | Developer B | Tetiana M | Notes and tags (NT-01–NT-03), storage safety (ST-02), README |
