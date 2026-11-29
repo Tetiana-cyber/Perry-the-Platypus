@@ -1,6 +1,7 @@
 """Exercise the CLI, shared formatters, and save recovery."""
 
 from datetime import date
+from os import terminal_size
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -301,6 +302,71 @@ def test_notes_show_id_text_and_tags(capsys):
         "  Tags: work, study",
         f"Note {plain_note.id}",
         "An untagged note.",
+    ]
+
+
+def test_contact_table_preserves_fields_and_order(monkeypatch, capsys):
+    monkeypatch.setattr(ui.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(
+        ui, "get_terminal_size", lambda: terminal_size((64, 24))
+    )
+    first = Contact(
+        "Ada Example",
+        address="Example Street 10",
+        phone="0123456789",
+        email="ada@example.invalid",
+        birthday=date(2000, 1, 2),
+    )
+    ui.show_contacts(iter([first, Contact("Second Example")]))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [part.strip() for part in lines[0].split("|")] == [
+        "Name",
+        "Contact details",
+    ]
+    assert [line.split("|", 1)[1].strip() for line in lines[2:]] == [
+        "Address: Example Street 10",
+        "Phone: 0123456789",
+        "Email: ada@example.invalid",
+        "Birthday: 02.01.2000",
+        "",
+    ]
+    assert lines[2].startswith("Ada Example")
+    assert lines[-1].startswith("Second Example")
+
+
+def test_note_table_wraps_long_and_wide_text(monkeypatch, capsys):
+    monkeypatch.setattr(ui.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(
+        ui, "get_terminal_size", lambda: terminal_size((64, 24))
+    )
+    note = Note(f"{'x' * 62}\n{'文' * 40}")
+    note.tags.extend(["work", "навчання"])
+    ui.show_notes(iter([note]))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert "Note ID" in lines[0] and "Text and tags" in lines[0]
+    assert lines[2].startswith(note.id)
+    assert "".join(line.partition("|")[2].strip() for line in lines[2:]) == (
+        "x" * 62 + "文" * 40 + "Tags: work, навчання"
+    )
+    assert all(len(line) + line.count("文") <= 64 for line in lines)
+
+
+def test_narrow_interactive_terminal_uses_plain_output(monkeypatch, capsys):
+    monkeypatch.setattr(ui.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(
+        ui, "get_terminal_size", lambda: terminal_size((40, 24))
+    )
+    note = Note("Example text")
+
+    ui.show_contacts([Contact("Ada Example")])
+    ui.show_notes([note])
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Ada Example",
+        f"Note {note.id}",
+        "Example text",
     ]
 
 
