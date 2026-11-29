@@ -20,12 +20,20 @@ def get_handlers(
         ui.success(f"Note '{note.id}' added.")
 
     def list_notes() -> None:
-        ui.show_notes(notes.list_notes())
+        results = notes.list_notes()
+        if not results:
+            ui.info("No notes yet.")
+            return
+        ui.show_notes(results)
 
     def edit_note() -> None:
         note_id = ui.prompt("Note ID: ").strip()
         text = ui.prompt("New note text: ")
+        previous_text = notes.get_note(note_id).text
         note = notes.update_note(note_id, text)
+        if note.text == previous_text:
+            ui.info("No changes to save.")
+            return
         on_change()
         ui.success(f"Note '{note.id}' updated.")
 
@@ -52,19 +60,29 @@ def get_handlers(
         note_id = ui.prompt("Note ID: ").strip()
         raw_tags = ui.prompt("Tags (comma-separated): ")
         tags = [part.strip() for part in raw_tags.split(",")]
+        previous_tags = notes.get_note(note_id).tags.copy()
         note = notes.add_tags(note_id, tags)
+        if note.tags == previous_tags:
+            ui.info("No new tags to add.")
+            return
         on_change()
         ui.success(f"Tags updated for note '{note.id}'.")
 
     def find_tag() -> None:
         tag = ui.prompt("Tag: ")
         results = notes.find_by_tag(tag)
+        if not results:
+            ui.info("No matching notes found.")
+            return
         ui.show_notes(results)
 
     def sort_notes() -> None:
         raw_tags = ui.prompt("Priority tags (comma-separated): ")
         tags = [part.strip() for part in raw_tags.split(",")]
         results = notes.sort_by_tags(tags)
+        if not results:
+            ui.info("No notes yet.")
+            return
         ui.show_notes(results)
 
     return {
