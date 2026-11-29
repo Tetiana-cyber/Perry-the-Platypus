@@ -52,6 +52,8 @@ def load_data(path: Path) -> dict:
         data = json.loads(text)
     except json.JSONDecodeError as error:
         raise ValueError(f"Data file is not valid JSON: {path}") from error
+    except RecursionError as error:
+        raise ValueError(f"Data file is nested too deeply: {path}") from error
 
     # JSON escapes such as \ud800 can create text that UTF-8 cannot hold:
     # it could not be printed and would make every later save fail.

@@ -426,6 +426,18 @@ def test_unknown_keys_are_escaped_in_the_message(data_path):
     assert str(error.value) == "Data file has unknown keys: 'a\\nb'"
 
 
+def test_deeply_nested_file_is_reported_without_crash(tmp_path):
+    path = tmp_path / ".personal_assistant" / "data.json"
+    path.parent.mkdir()
+    content = "[" * 100_000 + "]" * 100_000
+    path.write_text(content, encoding="utf-8")
+
+    output = run_app(tmp_path, "exit\n")  # fails on any traceback
+
+    assert "Could not load data: Data file is nested too deeply" in output
+    assert path.read_text(encoding="utf-8") == content
+
+
 def test_unreadable_data_path_stops_start(tmp_path):
     path = tmp_path / ".personal_assistant" / "data.json"
     path.mkdir(parents=True)
