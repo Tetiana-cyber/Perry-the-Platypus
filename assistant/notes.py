@@ -77,7 +77,7 @@ class NoteBook:
         return text
 
     def add_note(self, text: str) -> Note:
-        clean_text = self._validate_text(text)
+        clean_text = self._validate_text(text).strip()
         note = Note(text=clean_text)
         self._notes[note.id] = note
         return note
@@ -91,7 +91,7 @@ class NoteBook:
         return list(self._notes.values())
 
     def update_note(self, note_id: str, text: str) -> Note:
-        clean_text = self._validate_text(text)
+        clean_text = self._validate_text(text).strip()
         note = self.get_note(note_id)
         note.text = clean_text
         return note
@@ -139,21 +139,14 @@ class NoteBook:
         ]
 
     def sort_by_tags(self, tags: list[str]) -> list[Note]:
-        priority_tags = self._normalize_tags(tags)
-        priority_set = set(priority_tags)
+        """Rank by matching tag count and keep book order for ties."""
+        selected = set(self._normalize_tags(tags))
 
-        def sort_key(note: Note) -> tuple[int, int, str]:
-            note_norm_tags = [self._normalize_tag(t) for t in note.tags]
-            matched_indices = [
-                priority_tags.index(t)
-                for t in note_norm_tags
-                if t in priority_set
-            ]
-            if matched_indices:
-                return (0, min(matched_indices), note.id)
-            return (1, len(priority_tags), note.id)
+        def match_count(note: Note) -> int:
+            note_tags = {self._normalize_tag(tag) for tag in note.tags}
+            return len(selected & note_tags)
 
-        return sorted(self._notes.values(), key=sort_key)
+        return sorted(self._notes.values(), key=match_count, reverse=True)
 
     def to_dict(self) -> list[dict]:
         return [note.to_dict() for note in self.list_notes()]
@@ -165,5 +158,10 @@ class NoteBook:
         book = cls()
         for item in data:
             note = Note.from_dict(item)
+            if note.id in book._notes:
+                raise ValueError(f"Duplicate note ID '{note.id}'.")
+            cls._validate_text(note.text)
+            if note.tags:
+                note.tags = cls._normalize_tags(note.tags)
             book._notes[note.id] = note
         return book
