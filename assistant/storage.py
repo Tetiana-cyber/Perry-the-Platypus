@@ -23,10 +23,24 @@ class SaveError(OSError):
 def _names(keys: set[str]) -> str:
     """List keys for an error message.
 
-    repr() escapes control characters and lone surrogates, so the
-    message can always be printed.
+    ascii() escapes every non-ASCII character, so the message can be
+    printed even when the terminal encoding cannot show the key itself.
     """
-    return ", ".join(repr(key) for key in sorted(keys))
+    return ", ".join(ascii(key) for key in sorted(keys))
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    """Build a JSON object, refusing keys that appear twice.
+
+    json.loads keeps only the last duplicate; the next save would then
+    silently drop the other value.
+    """
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Data file has a duplicate key: {ascii(key)}")
+        result[key] = value
+    return result
 
 
 def _empty_data() -> dict:
@@ -49,7 +63,7 @@ def load_data(path: Path) -> dict:
         raise ValueError(f"Data file is not UTF-8 text: {path}") from error
 
     try:
-        data = json.loads(text)
+        data = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
     except json.JSONDecodeError as error:
         raise ValueError(f"Data file is not valid JSON: {path}") from error
     except RecursionError as error:
@@ -69,7 +83,7 @@ def load_data(path: Path) -> dict:
     version = data.get("schema_version")
     # True == 1 and 1.0 == 1 in Python, so check the exact type as well.
     if type(version) is not int or version != SCHEMA_VERSION:
-        raise ValueError(f"Unsupported data schema version: {version!r}")
+        raise ValueError(f"Unsupported data schema version: {ascii(version)}")
     for key in ("contacts", "notes"):
         if not isinstance(data.get(key), list):
             raise ValueError(f"Data file must contain a '{key}' list.")

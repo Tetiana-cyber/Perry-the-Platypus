@@ -261,12 +261,12 @@ def test_main_does_not_start_or_overwrite_on_invalid_file(
 ROOT = Path(main.__file__).resolve().parent
 
 
-def run_app(home: Path, commands: str) -> str:
+def run_app(home: Path, commands: str, **env: str) -> str:
     """Start main.py as a user would, with home pointed at tmp_path."""
     result = subprocess.run(
         [sys.executable, str(ROOT / "main.py")],
         cwd=home,
-        env={"HOME": str(home), "USERPROFILE": str(home)},
+        env={"HOME": str(home), "USERPROFILE": str(home), **env},
         input=commands,
         capture_output=True,
         text=True,
@@ -426,6 +426,61 @@ def test_unknown_keys_are_escaped_in_the_message(data_path):
     assert str(error.value) == "Data file has unknown keys: 'a\\nb'"
 
 
+DUPLICATE_CONTACTS = (
+    '{"schema_version": 1, "contacts": [{"name": "A"}], "notes": [], '
+    '"contacts": [{"name": "B"}]}'
+)
+DUPLICATE_FIELD = (
+    '{"schema_version": 1, "contacts": [{"name": "A", "name": "B"}], '
+    '"notes": []}'
+)
+
+
+@pytest.mark.parametrize(
+    ("content", "key"),
+    [(DUPLICATE_CONTACTS, "contacts"), (DUPLICATE_FIELD, "name")],
+)
+def test_duplicate_keys_stop_start_and_keep_file(tmp_path, content, key):
+    path = tmp_path / ".personal_assistant" / "data.json"
+    path.parent.mkdir()
+    path.write_text(content, encoding="utf-8")
+
+    output = run_app(tmp_path, "exit\n")
+
+    assert f"Data file has a duplicate key: '{key}'" in output
+    assert "Commands:" not in output
+    assert path.read_text(encoding="utf-8") == content
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (
+            '{"schema_version": 1, "contacts": [], "notes": [], "ключ": 1}',
+            "unknown keys: '\\u043a\\u043b\\u044e\\u0447'",
+        ),
+        (
+            '{"schema_version": "один", "contacts": [], "notes": []}',
+            "schema version: '\\u043e\\u0434\\u0438\\u043d'",
+        ),
+        (
+            '{"schema_version": 1, "contacts": [], "notes": [], '
+            '"ключ": 1, "ключ": 2}',
+            "duplicate key: '\\u043a\\u043b\\u044e\\u0447'",
+        ),
+    ],
+)
+def test_messages_print_on_a_non_utf8_terminal(tmp_path, content, message):
+    path = tmp_path / ".personal_assistant" / "data.json"
+    path.parent.mkdir()
+    path.write_text(content, encoding="utf-8")
+
+    output = run_app(tmp_path, "exit\n", PYTHONIOENCODING="cp1252")
+
+    assert message in output
+    assert path.read_text(encoding="utf-8") == content
+
+
 def test_deeply_nested_file_is_reported_without_crash(tmp_path):
     path = tmp_path / ".personal_assistant" / "data.json"
     path.parent.mkdir()
@@ -434,8 +489,24 @@ def test_deeply_nested_file_is_reported_without_crash(tmp_path):
 
     output = run_app(tmp_path, "exit\n")  # fails on any traceback
 
-    assert "Could not load data: Data file is nested too deeply" in output
+    # The exact reason depends on the Python version's JSON decoder.
+    assert "Could not load data" in output
+    assert "Commands:" not in output
     assert path.read_text(encoding="utf-8") == content
+
+
+def test_recursion_error_while_parsing_becomes_value_error(
+    data_path, monkeypatch
+):
+    data_path.parent.mkdir()
+    data_path.write_text("[]", encoding="utf-8")
+
+    def too_deep(*args, **kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(storage.json, "loads", too_deep)
+    with pytest.raises(ValueError, match="nested too deeply"):
+        storage.load_data(data_path)
 
 
 def test_unreadable_data_path_stops_start(tmp_path):
