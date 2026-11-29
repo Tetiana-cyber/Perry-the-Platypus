@@ -26,7 +26,7 @@ Built by a team of four as a Neoversity Python project.
 
 ## Requirements
 
-- Python **3.12 or newer** (checked on 3.12 and 3.13).
+- Python **3.12 or newer**.
 - No third-party packages are needed to run the app.
   `pytest` and `ruff` are needed only for tests and linting.
 
@@ -35,8 +35,8 @@ Built by a team of four as a Neoversity Python project.
 ### macOS / Linux
 
 ```bash
-git clone TODO-repo-url
-cd TODO-repo-folder
+git clone https://github.com/Tetiana-cyber/Perry-the-Platypus.git
+cd Perry-the-Platypus
 python3 --version            # must be 3.12+
 python3 -m venv .venv
 source .venv/bin/activate
@@ -46,8 +46,8 @@ python -m pip install -r requirements-dev.txt
 ### Windows (PowerShell)
 
 ```powershell
-git clone TODO-repo-url
-cd TODO-repo-folder
+git clone https://github.com/Tetiana-cyber/Perry-the-Platypus.git
+cd Perry-the-Platypus
 py --version                 # must be 3.12+
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -144,6 +144,13 @@ Delete 'Anna Smith'? (y/n): n
 Deletion cancelled.
 ```
 
+```text
+Command: delete-contact
+Contact name: Anna Smith
+Delete 'Anna Smith'? (y/n): y
+Contact 'Anna Smith' deleted.
+```
+
 ### Birthdays
 
 `exact` (default) shows birthdays that fall exactly N days from today.
@@ -190,6 +197,30 @@ prints `No new tags to add.` and saves nothing. `sort-notes` shows notes with mo
 of the given tags first, then the rest; notes with the same number of
 matches keep their original order.
 
+### Search, edit and delete notes
+
+```text
+Command: find-note
+Search text: winter trip
+Note 3588701a-19c1-48a9-87b3-396d377da992
+Plan the winter trip
+  Tags: travel, work
+```
+
+```text
+Command: edit-note
+Note ID: 3588701a-19c1-48a9-87b3-396d377da992
+New note text: Book the winter trip
+Note '3588701a-19c1-48a9-87b3-396d377da992' updated.
+```
+
+```text
+Command: delete-note
+Note ID: 3588701a-19c1-48a9-87b3-396d377da992
+Delete note '3588701a-19c1-48a9-87b3-396d377da992'? (y/n): y
+Note '3588701a-19c1-48a9-87b3-396d377da992' deleted.
+```
+
 ### Command suggestions
 
 ```text
@@ -207,7 +238,7 @@ Error: Unknown command. Type help for available commands.
 | Address | Optional free text | `Kyiv, Khreshchatyk 1` | — |
 | Phone | Optional, exactly 10 digits, no spaces or `+` | `0501234567` | `123`, `+380501234567`, `050 123 4567` |
 | Email | Optional, one `@`, a dot in the domain, no spaces | `anna@example.com` | `a@b`, `a@@b.com` |
-| Birthday | Optional, `DD.MM.YYYY`, a real date from 1900 to today | `05.03.1990` | `1.2.1990`, `31.02.1990`, a future date |
+| Birthday | Optional, a real date from 1900 to today. Use `DD.MM.YYYY`. Leading zeros in the day and month are optional | `05.03.1990`, `1.2.1990` | `31.02.1990`, `01.01.1899`, a future date |
 | Note text | Required, not empty | `Buy milk` | spaces only |
 | Tags | Comma-separated; case and outer spaces are ignored; no empty tags | `Work, home` | `work,,home` |
 
@@ -303,6 +334,6 @@ the records. Technical rules for contributors are in
 | Role | Name | Contribution |
 | --- | --- | --- |
 | Team Lead | Olena H | Tasks: skeleton review, `main.py`, storage (ST-01), integration |
-| Scrum Master | Tetiana | TODO: CONTRIBUTING, skeleton (SET-02), CLI, shared UI |
+| Scrum&nbsp;Master | Tetiana | CONTRIBUTING, skeleton (SET-02), CLI, shared UI |
 | Developer A | Nick | Contacts and validation (AB-01–AB-04), command suggestions (CLI-03), presentation |
 | Developer B | Tetiana M | Notes and tags (NT-01–NT-03), storage safety (ST-02), README |
